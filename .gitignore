@@ -1,0 +1,15 @@
+# Python caches
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+
+# Harvest outputs & local secrets
+output/
+output_*/
+.local/
+.env
+*.key
+.DS_Store
+Thumbs.db

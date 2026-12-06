@@ -1,0 +1,1 @@
+"""Overseas library catalog adapters."""

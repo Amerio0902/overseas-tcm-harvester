@@ -1,5 +1,6 @@
 """Unified CLI for Overseas TCM Ancient Books Harvester Skill (19 verified global libraries)."""
 import argparse
+import inspect
 import json
 import os
 import re
@@ -101,6 +102,8 @@ def main():
     parser.add_argument("--source", default="core", help="Comma-separated source codes, 'core' (5), 'global' (18), or 'all' (19)")
     parser.add_argument("--list-sources", action="store_true", help="List all supported library source codes and exit")
     parser.add_argument("--limit", type=int, default=30, help="Target records per source")
+    parser.add_argument("--deep", action="store_true", help="Enable multi-page deep crawling for bulk harvesting (hundreds/thousands of books)")
+    parser.add_argument("--max-per-work", type=int, default=1, help="Max editions per base title per library (0 = unlimited editions)")
     parser.add_argument("--out", default="./output", help="Output directory (default: ./output)")
     parser.add_argument("--llm-enrich", action="store_true", help="Call OpenAI-compatible LLM to restore romanized titles")
     parser.add_argument("--llm-config", default="", help="Optional JSON config with base_url, api_key, default_model")
@@ -131,8 +134,14 @@ def main():
             print(f"[SKIP] Unknown source: {code}. Use --list-sources to see all {len(ADAPTERS)} libraries.")
             continue
         label, fn = ADAPTERS[code]
-        print(f"\n>>> Harvesting [{code}] {label} (limit={args.limit})...", flush=True)
-        recs, raw = fn(limit=args.limit)
+        sig = inspect.signature(fn).parameters
+        kwargs = {"limit": args.limit}
+        if "deep" in sig:
+            kwargs["deep"] = args.deep
+        if "max_per_work" in sig:
+            kwargs["max_per_work"] = args.max_per_work
+        print(f"\n>>> Harvesting [{code}] {label} (limit={args.limit}, deep={args.deep}, max_per_work={args.max_per_work})...", flush=True)
+        recs, raw = fn(**kwargs)
         if args.llm_enrich and recs:
             recs = enrich_with_llm(recs, args.llm_config, model=args.llm_model)
         summary = save_harvest(recs, raw, args.out, code)

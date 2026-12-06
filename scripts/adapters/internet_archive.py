@@ -82,19 +82,20 @@ def _parse_doc(doc):
     return finalize_record(rec, raw_payload=doc)
 
 
-def harvest(limit=30, delay=0.4, max_per_work=1):
+def harvest(limit=30, delay=0.4, max_per_work=1, deep=False):
     seen = set()
     work_counts = {}
     records = []
     raw_items = []
     headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
     fl = ["identifier", "title", "creator", "date", "year", "subject", "description", "collection", "language", "imagecount"]
+    max_pages = 20 if deep else 6
 
     for q in QUERIES:
         if len(records) >= limit:
             break
         page = 1
-        while len(records) < limit and page <= 6:
+        while len(records) < limit and page <= max_pages:
             params = {"q": q, "fl[]": fl, "rows": 50, "page": page, "output": "json"}
             try:
                 r = requests.get(API_URL, params=params, headers=headers, timeout=25)
@@ -117,7 +118,7 @@ def harvest(limit=30, delay=0.4, max_per_work=1):
                 if isinstance(langs, list):
                     langs = "; ".join(str(x) for x in langs)
                 base = normalize_base_title(title)
-                if base and work_counts.get(base, 0) >= max_per_work:
+                if max_per_work and max_per_work > 0 and base and work_counts.get(base, 0) >= max_per_work:
                     continue
                 if not is_pre_1912(date_str, title):
                     continue

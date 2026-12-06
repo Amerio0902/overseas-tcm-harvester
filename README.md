@@ -70,10 +70,13 @@ python scripts/harvest.py --source core --limit 30 --out ./output
 # 3. 采集全部 21 家纯中文核心与扩展馆藏（每馆 30 部）
 python scripts/harvest.py --source global --limit 30 --out ./output_global
 
-# 4. 指定若干目标机构采集（以悉尼大学善本特藏、牛津博德利与奥地利国家图书馆为例）
+# 4. 大批量深度采集（开启 --deep 自动多页翻页，--max-per-work 0 保留同书不同朝代刻本）
+python scripts/harvest.py --source harvard_us,princeton_us,berkeley_us --limit 300 --deep --max-per-work 0 --out ./output_deep
+
+# 5. 指定若干目标机构采集（以悉尼大学善本特藏、牛津博德利与奥地利国家图书馆为例）
 python scripts/harvest.py --source sydney_au,oxford_uk,onb_at --limit 30 --out ./output_custom
 
-# 5. 探测新图书馆是否开放 Blacklight / OAI-PMH / SRU 接口
+# 6. 探测新图书馆是否开放 Blacklight / OAI-PMH / SRU 接口
 python scripts/probe_api.py --url "https://catalog.princeton.edu" --mode auto
 ```
 

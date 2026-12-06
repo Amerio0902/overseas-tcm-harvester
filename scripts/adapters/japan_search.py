@@ -139,54 +139,62 @@ def _parse_item(it):
     return finalize_record(rec, raw_payload=it)
 
 
-def harvest(limit=30, delay=0.35, max_per_work=1):
+def harvest(limit=30, delay=0.35, max_per_work=1, deep=False):
     seen = set()
     work_counts = {}
     records = []
     raw_items = []
     headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
-    per_query_cap = 2 if limit <= 40 else max(4, limit // 10)
+    per_query_cap = limit if deep else (2 if limit <= 40 else max(4, limit // 10))
+    page_size = 50 if deep else 30
+    max_pages = 5 if deep else 1
 
     for q in QUERIES:
         if len(records) >= limit:
             break
-        params = {**q, "size": 30}
-        try:
-            r = requests.get(API_URL, params=params, headers=headers, timeout=25)
-            if not r.ok:
-                continue
-            items = r.json().get("list") or []
-        except Exception:
-            continue
         q_added = 0
-        for it in items:
-            iid = it.get("id")
-            if not iid or iid in seen:
-                continue
-            common = it.get("common") or {}
-            title = str(common.get("title") or "")
-            if not title:
-                continue
-            base = normalize_base_title(title)
-            if base and work_counts.get(base, 0) >= max_per_work:
-                continue
-            temp = common.get("temporal") or {}
-            date_str = str(temp.get("label") or temp.get("gte") or "") if isinstance(temp, dict) else str(temp)
-            # Filter out post-1911 items when year is explicitly known
-            if date_str and not is_pre_1912(date_str, title):
-                continue
-            if not is_tcm_related(title, str(common.get("category") or ""), str(common.get("description") or "")):
-                continue
-            contrib_str = " ".join(str(c) for c in (common.get("contributor") or []))
-            if not is_chinese_language_and_author(title, contrib_str, "chi", str(common.get("description") or ""), allow_kanseki=True):
-                continue
-            seen.add(iid)
-            if base:
-                work_counts[base] = work_counts.get(base, 0) + 1
-            records.append(_parse_item(it))
-            raw_items.append(it)
-            q_added += 1
+        for p_idx in range(max_pages):
             if len(records) >= limit or q_added >= per_query_cap:
                 break
-        time.sleep(delay)
+            params = {**q, "size": page_size, "from": p_idx * page_size}
+            try:
+                r = requests.get(API_URL, params=params, headers=headers, timeout=25)
+                if not r.ok:
+                    break
+                items = r.json().get("list") or []
+            except Exception:
+                break
+            if not items:
+                break
+            for it in items:
+                iid = it.get("id")
+                if not iid or iid in seen:
+                    continue
+                common = it.get("common") or {}
+                title = str(common.get("title") or "")
+                if not title:
+                    continue
+                base = normalize_base_title(title)
+                if max_per_work and max_per_work > 0 and base and work_counts.get(base, 0) >= max_per_work:
+                    continue
+                temp = common.get("temporal") or {}
+                date_str = str(temp.get("label") or temp.get("gte") or "") if isinstance(temp, dict) else str(temp)
+                if date_str and not is_pre_1912(date_str, title):
+                    continue
+                if not is_tcm_related(title, str(common.get("category") or ""), str(common.get("description") or "")):
+                    continue
+                contrib_str = " ".join(str(c) for c in (common.get("contributor") or []))
+                if not is_chinese_language_and_author(title, contrib_str, "chi", str(common.get("description") or ""), allow_kanseki=True):
+                    continue
+                seen.add(iid)
+                if base:
+                    work_counts[base] = work_counts.get(base, 0) + 1
+                records.append(_parse_item(it))
+                raw_items.append(it)
+                q_added += 1
+                if len(records) >= limit or q_added >= per_query_cap:
+                    break
+            if len(items) < page_size:
+                break
+            time.sleep(delay)
     return records, raw_items

@@ -126,60 +126,67 @@ def _parse_doc(raw, kind, code, cfg):
 def make_harvester(code):
     cfg = BLACKLIGHT_LIBRARIES[code]
 
-    def harvest(limit=30, delay=0.4, max_per_work=1):
+    def harvest(limit=30, delay=0.4, max_per_work=1, deep=False):
         seen = set()
         work_counts = {}
         records = []
         raw_items = []
         headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
+        max_pages = 10 if deep else 1
 
         for q in TCM_QUERIES:
             if len(records) >= limit:
                 break
-            params = {
-                "q": q,
-                cfg["lang_param"][0]: cfg["lang_param"][1],
-                cfg["format_param"][0]: cfg["format_param"][1],
-                **cfg["date_params"],
-                "per_page": 25,
-                "page": 1,
-            }
-            try:
-                r = requests.get(cfg["api_url"], params=params, headers=headers, timeout=20)
-                if not r.ok:
-                    # Retry without date_params if facet name differs
-                    params2 = {"q": q, cfg["lang_param"][0]: cfg["lang_param"][1], "per_page": 25, "page": 1}
-                    r = requests.get(cfg["api_url"], params=params2, headers=headers, timeout=20)
-                if not r.ok:
-                    continue
-                docs, kind = _extract_docs(r.json())
-            except Exception:
-                continue
-            for raw in docs:
-                parsed = _parse_doc(raw, kind, code, cfg)
-                bid = parsed["external_id"]
-                if not bid or bid in seen:
-                    continue
-                title = parsed["title_original"]
-                if not title:
-                    continue
-                if not is_pre_1912(parsed["date_original"], title):
-                    continue
-                if not is_tcm_related(title, parsed["classification"], parsed["condition_note"]):
-                    continue
-                if not is_chinese_language_and_author(title, parsed["creator_original"], "Chinese", parsed["condition_note"]):
-                    continue
-                base = normalize_base_title(title)
-                if base and work_counts.get(base, 0) >= max_per_work:
-                    continue
-                seen.add(bid)
-                if base:
-                    work_counts[base] = work_counts.get(base, 0) + 1
-                records.append(parsed)
-                raw_items.append(raw)
+            for page in range(1, max_pages + 1):
                 if len(records) >= limit:
                     break
-            time.sleep(delay)
+                params = {
+                    "q": q,
+                    cfg["lang_param"][0]: cfg["lang_param"][1],
+                    cfg["format_param"][0]: cfg["format_param"][1],
+                    **cfg["date_params"],
+                    "per_page": 25,
+                    "page": page,
+                }
+                try:
+                    r = requests.get(cfg["api_url"], params=params, headers=headers, timeout=20)
+                    if not r.ok:
+                        params2 = {"q": q, cfg["lang_param"][0]: cfg["lang_param"][1], "per_page": 25, "page": page}
+                        r = requests.get(cfg["api_url"], params=params2, headers=headers, timeout=20)
+                    if not r.ok:
+                        break
+                    docs, kind = _extract_docs(r.json())
+                except Exception:
+                    break
+                if not docs:
+                    break
+                for raw in docs:
+                    parsed = _parse_doc(raw, kind, code, cfg)
+                    bid = parsed["external_id"]
+                    if not bid or bid in seen:
+                        continue
+                    title = parsed["title_original"]
+                    if not title:
+                        continue
+                    if not is_pre_1912(parsed["date_original"], title):
+                        continue
+                    if not is_tcm_related(title, parsed["classification"], parsed["condition_note"]):
+                        continue
+                    if not is_chinese_language_and_author(title, parsed["creator_original"], "Chinese", parsed["condition_note"]):
+                        continue
+                    base = normalize_base_title(title)
+                    if max_per_work and max_per_work > 0 and base and work_counts.get(base, 0) >= max_per_work:
+                        continue
+                    seen.add(bid)
+                    if base:
+                        work_counts[base] = work_counts.get(base, 0) + 1
+                    records.append(parsed)
+                    raw_items.append(raw)
+                    if len(records) >= limit:
+                        break
+                if len(docs) < 25:
+                    break
+                time.sleep(delay)
         return records, raw_items
 
     return harvest

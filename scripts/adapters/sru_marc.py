@@ -157,56 +157,66 @@ def _parse_marc_record(rec_el, code, cfg):
 def make_harvester(code):
     cfg = SRU_LIBRARIES[code]
 
-    def harvest(limit=30, delay=0.4, max_per_work=1):
+    def harvest(limit=30, delay=0.4, max_per_work=1, deep=False):
         seen = set()
         work_counts = {}
         records = []
         raw_items = []
         headers = {"User-Agent": USER_AGENT, "Accept": "application/xml, text/xml"}
+        page_size = 25 if deep else 15
+        max_pages = 5 if deep else 1
 
         for q in cfg["queries"]:
             if len(records) >= limit:
                 break
-            params = {
-                "version": cfg["version"],
-                "operation": "searchRetrieve",
-                "query": q,
-                "recordSchema": "marcxml",
-                "maximumRecords": 15,
-            }
-            try:
-                r = requests.get(cfg["api_url"], params=params, headers=headers, timeout=15)
-                if not r.ok:
-                    continue
-                root = ET.fromstring(r.text)
-            except Exception:
-                continue
-            marc_recs = [e for e in root.iter() if e.tag.endswith("}record") and any(c.tag.endswith("datafield") for c in e)]
-            for rec_el in marc_recs:
-                parsed, raw_d = _parse_marc_record(rec_el, code, cfg)
-                eid = parsed["external_id"]
-                if not eid or eid in seen:
-                    continue
-                blob_ex = f"{parsed['title_original']} {parsed['creator_original']}"
-                if any(ex in blob_ex for ex in SRU_EXTRA_EXCLUDE):
-                    continue
-                if not is_pre_1912(parsed["date_original"], parsed["title_original"]):
-                    continue
-                if not is_tcm_related(parsed["title_original"], parsed["classification"], parsed["condition_note"]):
-                    continue
-                if not is_chinese_language_and_author(parsed["title_original"], parsed["creator_original"], parsed["language_raw"], parsed["condition_note"]):
-                    continue
-                base = normalize_base_title(parsed["title_original"])
-                if base and work_counts.get(base, 0) >= max_per_work:
-                    continue
-                seen.add(eid)
-                if base:
-                    work_counts[base] = work_counts.get(base, 0) + 1
-                records.append(parsed)
-                raw_items.append(raw_d)
+            for p_idx in range(max_pages):
                 if len(records) >= limit:
                     break
-            time.sleep(delay)
+                params = {
+                    "version": cfg["version"],
+                    "operation": "searchRetrieve",
+                    "query": q,
+                    "recordSchema": "marcxml",
+                    "maximumRecords": page_size,
+                    "startRecord": p_idx * page_size + 1,
+                }
+                try:
+                    r = requests.get(cfg["api_url"], params=params, headers=headers, timeout=15)
+                    if not r.ok:
+                        break
+                    root = ET.fromstring(r.text)
+                except Exception:
+                    break
+                marc_recs = [e for e in root.iter() if e.tag.endswith("}record") and any(c.tag.endswith("datafield") for c in e)]
+                if not marc_recs:
+                    break
+                for rec_el in marc_recs:
+                    parsed, raw_d = _parse_marc_record(rec_el, code, cfg)
+                    eid = parsed["external_id"]
+                    if not eid or eid in seen:
+                        continue
+                    blob_ex = f"{parsed['title_original']} {parsed['creator_original']}"
+                    if any(ex in blob_ex for ex in SRU_EXTRA_EXCLUDE):
+                        continue
+                    if not is_pre_1912(parsed["date_original"], parsed["title_original"]):
+                        continue
+                    if not is_tcm_related(parsed["title_original"], parsed["classification"], parsed["condition_note"]):
+                        continue
+                    if not is_chinese_language_and_author(parsed["title_original"], parsed["creator_original"], parsed["language_raw"], parsed["condition_note"]):
+                        continue
+                    base = normalize_base_title(parsed["title_original"])
+                    if max_per_work and max_per_work > 0 and base and work_counts.get(base, 0) >= max_per_work:
+                        continue
+                    seen.add(eid)
+                    if base:
+                        work_counts[base] = work_counts.get(base, 0) + 1
+                    records.append(parsed)
+                    raw_items.append(raw_d)
+                    if len(records) >= limit:
+                        break
+                if len(marc_recs) < page_size:
+                    break
+                time.sleep(delay)
         return records, raw_items
 
     return harvest

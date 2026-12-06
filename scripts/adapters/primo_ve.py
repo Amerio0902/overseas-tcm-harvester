@@ -233,74 +233,83 @@ def _parse_doc(doc, code, cfg, loc):
 def make_harvester(code):
     cfg = PRIMO_LIBRARIES[code]
 
-    def harvest(limit=30, delay=0.35, max_per_work=1):
+    def harvest(limit=30, delay=0.35, max_per_work=1, deep=False):
         seen = set()
         work_counts = {}
         records = []
         raw_items = []
         headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
         req_lib = cfg.get("require_library_code")
+        page_size = 50 if deep else 25
+        max_pages = 10 if deep else 1
 
         for kw in TCM_KEYWORDS:
             if len(records) >= limit:
                 break
-            params = {
-                "q": f"any,contains,{kw}",
-                "vid": cfg["vid"],
-                "scope": cfg["scope"],
-                "tab": cfg["tab"],
-                "qInclude": "facet_lang,exact,chi",
-                "sort": "date_a",
-                "limit": 25,
-                "offset": 0,
-            }
-            try:
-                r = requests.get(cfg["api_url"], params=params, headers=headers, timeout=20)
-                if not r.ok:
-                    continue
-                docs = r.json().get("docs") or []
-            except Exception:
-                continue
-            for doc in docs:
-                deliv = doc.get("delivery") or {}
-                bl = deliv.get("bestlocation") or {}
-                loc = bl
-                if req_lib:
-                    matched = bl if bl.get("libraryCode") == req_lib else next(
-                        (h for h in (deliv.get("holding") or []) if h.get("libraryCode") == req_lib), None
-                    )
-                    if not matched:
-                        continue
-                    loc = matched
-                pnx = doc.get("pnx") or {}
-                rid = ((pnx.get("control") or {}).get("recordid") or [""])[0]
-                if not rid or rid in seen:
-                    continue
-                disp = pnx.get("display") or {}
-                title = _clean_primo_val((disp.get("vertitle") or disp.get("title") or [""])[0])
-                if not title or any(ex in title for ex in EXTRA_EXCLUDE):
-                    continue
-                date_str = " ".join(disp.get("creationdate") or [])
-                subjs = " ".join(disp.get("subject") or [])
-                creator = " ".join(disp.get("creator") or [])
-                langs = "; ".join(disp.get("language") or ["chi"])
-                if not is_pre_1912(date_str, title):
-                    continue
-                if not is_tcm_related(title, subjs, ""):
-                    continue
-                if not is_chinese_language_and_author(title, creator, langs, subjs):
-                    continue
-                base = normalize_base_title(title)
-                if base and work_counts.get(base, 0) >= max_per_work:
-                    continue
-                seen.add(rid)
-                if base:
-                    work_counts[base] = work_counts.get(base, 0) + 1
-                records.append(_parse_doc(doc, code, cfg, loc))
-                raw_items.append(doc)
+            for page_idx in range(max_pages):
                 if len(records) >= limit:
                     break
-            time.sleep(delay)
+                params = {
+                    "q": f"any,contains,{kw}",
+                    "vid": cfg["vid"],
+                    "scope": cfg["scope"],
+                    "tab": cfg["tab"],
+                    "qInclude": "facet_lang,exact,chi",
+                    "sort": "date_a",
+                    "limit": page_size,
+                    "offset": page_idx * page_size,
+                }
+                try:
+                    r = requests.get(cfg["api_url"], params=params, headers=headers, timeout=20)
+                    if not r.ok:
+                        break
+                    docs = r.json().get("docs") or []
+                except Exception:
+                    break
+                if not docs:
+                    break
+                for doc in docs:
+                    deliv = doc.get("delivery") or {}
+                    bl = deliv.get("bestlocation") or {}
+                    loc = bl
+                    if req_lib:
+                        matched = bl if bl.get("libraryCode") == req_lib else next(
+                            (h for h in (deliv.get("holding") or []) if h.get("libraryCode") == req_lib), None
+                        )
+                        if not matched:
+                            continue
+                        loc = matched
+                    pnx = doc.get("pnx") or {}
+                    rid = ((pnx.get("control") or {}).get("recordid") or [""])[0]
+                    if not rid or rid in seen:
+                        continue
+                    disp = pnx.get("display") or {}
+                    title = _clean_primo_val((disp.get("vertitle") or disp.get("title") or [""])[0])
+                    if not title or any(ex in title for ex in EXTRA_EXCLUDE):
+                        continue
+                    date_str = " ".join(disp.get("creationdate") or [])
+                    subjs = " ".join(disp.get("subject") or [])
+                    creator = " ".join(disp.get("creator") or [])
+                    langs = "; ".join(disp.get("language") or ["chi"])
+                    if not is_pre_1912(date_str, title):
+                        continue
+                    if not is_tcm_related(title, subjs, ""):
+                        continue
+                    if not is_chinese_language_and_author(title, creator, langs, subjs):
+                        continue
+                    base = normalize_base_title(title)
+                    if max_per_work and max_per_work > 0 and base and work_counts.get(base, 0) >= max_per_work:
+                        continue
+                    seen.add(rid)
+                    if base:
+                        work_counts[base] = work_counts.get(base, 0) + 1
+                    records.append(_parse_doc(doc, code, cfg, loc))
+                    raw_items.append(doc)
+                    if len(records) >= limit:
+                        break
+                if len(docs) < page_size:
+                    break
+                time.sleep(delay)
         return records, raw_items
 
     return harvest

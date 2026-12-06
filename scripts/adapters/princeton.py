@@ -137,17 +137,18 @@ def _parse_item(item):
     return finalize_record(rec, raw_payload=item)
 
 
-def harvest(limit=30, delay=0.4, max_per_work=1):
+def harvest(limit=30, delay=0.4, max_per_work=1, deep=False):
     seen = set()
     work_counts = {}
     records = []
     raw_items = []
     headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
+    max_pages = 15 if deep else 4
 
     for q in QUERIES:
         if len(records) >= limit:
             break
-        for page in range(1, 5):
+        for page in range(1, max_pages + 1):
             if len(records) >= limit:
                 break
             params = {**q, "per_page": 25, "page": page}
@@ -179,7 +180,7 @@ def harvest(limit=30, delay=0.4, max_per_work=1):
                 if not is_chinese_language_and_author(title, creator, "Chinese", date_str):
                     continue
                 base = normalize_base_title(title)
-                if base and work_counts.get(base, 0) >= max_per_work:
+                if max_per_work and max_per_work > 0 and base and work_counts.get(base, 0) >= max_per_work:
                     continue
                 seen.add(bid)
                 if base:

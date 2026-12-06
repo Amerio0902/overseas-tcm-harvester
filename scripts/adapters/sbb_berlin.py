@@ -73,7 +73,9 @@ def _parse_oai_record(rec_el, set_name):
     return finalize_record(rec, raw_payload=raw_dict), raw_dict
 
 
-def harvest(limit=30, max_pages_per_set=30, delay=0.3, max_per_work=2):
+def harvest(limit=30, max_pages_per_set=30, delay=0.3, max_per_work=2, deep=False):
+    if deep:
+        max_pages_per_set = max(max_pages_per_set, 150)
     seen = set()
     work_counts = {}
     records = []
@@ -119,7 +121,7 @@ def harvest(limit=30, max_pages_per_set=30, delay=0.3, max_per_work=2):
                 if eid in seen:
                     continue
                 base = normalize_base_title(parsed["title_original"])
-                if base and work_counts.get(base, 0) >= max_per_work:
+                if max_per_work and max_per_work > 0 and base and work_counts.get(base, 0) >= max_per_work:
                     continue
                 seen.add(eid)
                 if base:
